@@ -1,0 +1,184 @@
+import streamlit as st
+import pandas as pd
+import mstarpy
+from tradingview_ta import TA_Handler, Interval, Exchange
+import streamlit.components.v1 as components
+
+# --- KONFIGURATION FÜR IPAD ---
+st.set_page_config(
+    page_title="Compounder Engine",
+    page_icon="📈",
+    layout="wide",
+    initial_sidebar_state="collapsed" # Auf iPad besser eingeklappt starten
+)
+
+# Custom CSS für iPad-Optimierung (Größere Touch-Ziele)
+st.markdown("""
+    <style>
+   .stButton>button {
+        height: 3em;
+        width: 100%;
+        border-radius: 10px;
+    }
+    /* Tabellen auf kleinen Screens scrollbar machen */
+   .stDataFrame { overflow-x: auto; }
+    </style>
+""", unsafe_allow_html=True)
+
+# --- FUNKTIONEN ---
+
+@st.cache_data(ttl=3600) # Cache für 1h um Datenvolumen zu sparen
+def get_stock_data(ticker_list):
+    results =
+    progress_bar = st.progress(0)
+    
+    for i, ticker in enumerate(ticker_list):
+        # 1. Morningstar Valuation (Fundamental)
+        ms_score = 0
+        fair_value = "N/A"
+        p_fv = "N/A"
+        
+        try:
+            stock = mstarpy.Stock(ticker, market="us") # US-Markt als Standard
+            analysis = stock.analysis()
+            fair_value = analysis.get('fairValue', None)
+            price = analysis.get('price', None)
+            
+            if fair_value and price:
+                p_fv = price / fair_value
+                # Scoring Logik
+                if p_fv < 0.9: ms_score = 40      # Billig
+                elif p_fv < 1.0: ms_score = 30    # Fair
+                elif p_fv < 1.15: ms_score = 10   # OK
+                else: ms_score = 0                # Teuer
+        except:
+            pass
+
+        # 2. TradingView (Technisch)
+        tv_score = 0
+        recommendation = "N/A"
+        try:
+            handler = TA_Handler(
+                symbol=ticker,
+                screener="america",
+                exchange="NASDAQ",
+                interval=Interval.INTERVAL_1_DAY
+            )
+            analysis = handler.get_analysis()
+            recommendation = analysis.summary
+            
+            if "STRONG_BUY" in recommendation: tv_score = 20
+            elif "BUY" in recommendation: tv_score = 10
+            elif "SELL" in recommendation: tv_score = -10
+        except:
+            pass
+            
+        # 3. Aktienfinder Proxy (Qualität)
+        # Hier vereinfacht: Wir nehmen an, der User hat nur Qualitätsaktien in der Liste
+        quality_score = 40 
+        
+        total_score = ms_score + tv_score + quality_score
+        
+        results.append({
+            "Ticker": ticker,
+            "Score": total_score,
+            "P/FV": round(p_fv, 2) if isinstance(p_fv, float) else p_fv,
+            "Signal": recommendation,
+            "Fair Value": fair_value
+        })
+        progress_bar.progress((i + 1) / len(ticker_list))
+        
+    return pd.DataFrame(results).sort_values(by="Score", ascending=False)
+
+# --- APP LAYOUT ---
+
+st.title("🚀 Vermögens-Cockpit")
+st.caption("iPadOS Edition v1.0")
+
+# Tabs für Touch-Bedienung
+tab1, tab2, tab3 = st.tabs()
+
+with tab1:
+    st.info("Welche Aktie soll ich heute kaufen?")
+    
+    # Watchlist Input
+    default_tickers = "MSFT, AAPL, GOOGL, V, MA, AVGO, LIN, NOVO-B"
+    user_input = st.text_area("Watchlist (Ticker getrennt durch Komma)", default_tickers)
+    tickers = [x.strip() for x in user_input.split(',')]
+    
+    if st.button("🔍 Markt Scannen"):
+        with st.spinner('Analysiere Daten aus Morningstar & TradingView...'):
+            df = get_stock_data(tickers)
+            
+            # Top Pick
+            best_stock = df.iloc
+            st.success(f"**Top Empfehlung:** {best_stock} (Score: {best_stock})")
+            
+            # Tabelle
+            st.dataframe(df, use_container_width=True)
+            
+            # TradingView Widget für Top Pick
+            st.subheader(f"Chart: {best_stock}")
+            tv_widget = f"""
+            <div class="tradingview-widget-container">
+              <div id="tradingview_123"></div>
+              <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
+              <script type="text/javascript">
+              new TradingView.widget(
+              {{
+                "width": "100%",
+                "height": 400,
+                "symbol": "{best_stock}",
+                "interval": "D",
+                "timezone": "Europe/Berlin",
+                "theme": "light",
+                "style": "1",
+                "locale": "de_DE",
+                "toolbar_bg": "#f1f3f6",
+                "enable_publishing": false,
+                "allow_symbol_change": true,
+                "container_id": "tradingview_123"
+              }});
+              </script>
+            </div>
+            """
+            components.html(tv_widget, height=400)
+
+with tab2:
+    st.write("### Depot Performance (XIRR)")
+    st.markdown("""
+    Lade deine CSV mit Spalten `Datum`, `Betrag` hoch.
+    - Käufe als **negative** Zahlen (z.B. -500)
+    - Verkäufe/Aktueller Wert als **positive** Zahlen
+    """)
+    uploaded_file = st.file_uploader("Transaktionen CSV", type=['csv'])
+    
+    if uploaded_file:
+        import pyxirr
+        df_trans = pd.read_csv(uploaded_file)
+        # Konvertierung und Berechnung
+        try:
+            dates = pd.to_datetime(df_trans).tolist()
+            amounts = df_trans.tolist()
+            xirr_res = pyxirr.xirr(dates, amounts)
+            st.metric("Deine Rendite (Interner Zinsfuß)", f"{xirr_res*100:.2f}%")
+        except Exception as e:
+            st.error(f"Fehler bei Berechnung: {e}")
+
+with tab3:
+    st.write("### Zinseszins Rechner")
+    col1, col2 = st.columns(2)
+    with col1:
+        rate = st.number_input("Sparrate (€)", value=500, step=50)
+        years = st.number_input("Jahre", value=20)
+    with col2:
+        return_p = st.number_input("Rendite (%)", value=8.0)
+        
+    final_val = rate * 12 * (((1 + return_p/100)**years - 1) / (return_p/100))
+    st.metric("Vermögen mit 63 Jahren", f"{final_val:,.0f} €")
+    
+    chart_data = pd.DataFrame({
+        "Jahr": range(1, int(years)+1),
+        "Kapital": [rate * 12 * (((1 + return_p/100)**y - 1) / (return_p/100)) for y in range(1, int(years)+1)]
+    })
+    st.line_chart(chart_data, x="Jahr", y="Kapital")
