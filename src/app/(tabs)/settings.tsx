@@ -3,6 +3,7 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { hasFundamentalAccess, resetSession } from '@/api/yahoo';
+import { KeyedSourceCard } from '@/components/source-settings';
 import { Button, Card, Chip, Muted, SectionLabel, Title } from '@/components/ui';
 import { radius, space, usePalette } from '@/constants/theme';
 import { DEFAULT_WATCHLIST } from '@/data/universes';
@@ -84,9 +85,15 @@ export default function SettingsScreen() {
           <Button label="Liste speichern" icon="save-outline" variant="secondary" onPress={saveCustom} style={{ marginTop: space.md }} />
         </Card>
 
-        <SectionLabel>Datenquelle</SectionLabel>
-        <Card>
-          <Row label="Anbieter" value="Yahoo Finance" />
+        <SectionLabel>Datenquellen</SectionLabel>
+        <Muted style={{ marginBottom: space.md }}>
+          Je mehr Quellen aktiv sind, desto zuverlässiger die Bewertung: Die App bildet für jede Kennzahl den Median
+          aller Quellen, sortiert Ausreißer aus und zeigt an, ob sich die Quellen einig sind. Die Schlüssel werden
+          verschlüsselt auf dem Gerät gespeichert.
+        </Muted>
+        <Card style={{ marginBottom: space.md }}>
+          <Text style={{ color: c.text, fontWeight: '800', fontSize: 16 }}>Yahoo Finance</Text>
+          <Muted style={{ marginBottom: 4 }}>Hauptquelle für Kurse und Charts – immer aktiv, kein Schlüssel nötig</Muted>
           <Row
             label="Fundamentaldaten"
             value={access === true ? 'verbunden' : access === false ? 'eingeschränkt' : 'noch nicht geprüft'}
@@ -101,10 +108,14 @@ export default function SettingsScreen() {
             onPress={() => {
               resetSession();
               s.clearCache();
+              s.clearRefData();
               Alert.alert('Zurückgesetzt', 'Die Kurse werden beim nächsten Öffnen einer Liste neu geladen.');
             }}
           />
         </Card>
+
+        <KeyedSourceCard id="finnhub" />
+        <KeyedSourceCard id="fmp" />
 
         <SectionLabel>So funktioniert der Value-Score</SectionLabel>
         <Card>
@@ -116,7 +127,8 @@ export default function SettingsScreen() {
             • PEG (15 %) – KGV im Verhältnis zum erwarteten Wachstum{'\n'}
             • Abstand zum 52-Wochen-Hoch (15 %){'\n'}
             • Dividendenrendite (10 %){'\n\n'}
-            Ab 65 Punkten gilt eine Aktie als „günstig“, unter 40 als „teuer“. Fehlende Kennzahlen werden ausgelassen. Der
+            Ab 65 Punkten gilt eine Aktie als „günstig“, unter 40 als „teuer“. Fehlende Kennzahlen werden ausgelassen. Sind
+            mehrere Datenquellen aktiv, fließt für jede Kennzahl der Konsens (Median) aller Quellen ein. Der
             Score sagt nichts über die Qualität des Geschäftsmodells aus – prüfe daher immer auch Verschuldung, Margen und
             Wachstum in der Detailansicht.
           </Muted>

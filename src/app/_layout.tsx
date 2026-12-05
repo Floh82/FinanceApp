@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { usePalette } from '@/constants/theme';
+import { loadKeys } from '@/lib/api-keys';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -12,6 +13,8 @@ export default function RootLayout() {
 
   useEffect(() => {
     SplashScreen.hideAsync();
+    // API-Schlüssel der Zusatzquellen aus dem verschlüsselten Speicher laden
+    loadKeys().catch(() => {});
   }, []);
 
   const base = dark ? DarkTheme : DefaultTheme;

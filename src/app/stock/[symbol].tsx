@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
+import * as WebBrowser from 'expo-web-browser';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -7,6 +8,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import type { ChartData, ChartRange, Fundamentals } from '@/api/types';
 import { fetchChart, fetchFundamentals } from '@/api/yahoo';
 import { PriceChart } from '@/components/price-chart';
+import { SourceComparison } from '@/components/source-comparison';
 import {
   Banner,
   Button,
@@ -20,8 +22,10 @@ import {
   SectionLabel,
 } from '@/components/ui';
 import { space, tabular, usePalette } from '@/constants/theme';
+import { useConsensus } from '@/hooks/use-consensus';
 import { useQuotes } from '@/hooks/use-quotes';
 import { fmtBig, fmtChange, fmtNumber, fmtPct, fmtPrice, fmtTime } from '@/lib/format';
+import { aktienfinderUrl, morningstarUrl, tradingViewUrl } from '@/lib/reference-urls';
 import { derive, valueScore } from '@/lib/valuation';
 import { useApp } from '@/store/app-store';
 
@@ -58,7 +62,11 @@ export default function StockScreen() {
   const { c } = usePalette();
 
   const { quotes, loading, refresh } = useQuotes([symbol]);
-  const q = quotes[0];
+  // Konsens aus allen aktivierten Quellen (höchste Priorität, inkl. FMP)
+  const [enriched] = useConsensus(quotes, { fmp: true, priority: 5 });
+  const q = enriched?.quote;
+  const refEntries = useApp((s) => s.refData[symbol]) ?? {};
+  const sourcesEnabled = useApp((s) => s.sourcesEnabled);
 
   const watched = useApp((s) => s.watchlist.includes(symbol));
   const toggleWatch = useApp((s) => s.toggleWatch);
@@ -250,6 +258,14 @@ export default function StockScreen() {
           </>
         ) : null}
 
+        {/* Datenqualität & Quellenvergleich */}
+        {enriched ? (
+          <>
+            <SectionLabel>Datenqualität & Quellen</SectionLabel>
+            <SourceComparison report={enriched.report} entries={refEntries} enabled={sourcesEnabled} />
+          </>
+        ) : null}
+
         {/* Analysten & Qualität */}
         {fund ? (
           <>
@@ -306,6 +322,34 @@ export default function StockScreen() {
           </>
         ) : null}
 
+        {/* Externe Analyse-Plattformen */}
+        {q ? (
+          <>
+            <SectionLabel>Weitere Analysen</SectionLabel>
+            <Card style={{ paddingVertical: space.xs }}>
+              <LinkRow
+                icon="pulse-outline"
+                title="TradingView"
+                sub="Technische Analyse: Kauf-/Verkaufssignale aus Indikatoren"
+                onPress={() => WebBrowser.openBrowserAsync(tradingViewUrl(q.symbol, q.name))}
+              />
+              <LinkRow
+                icon="star-half-outline"
+                title="Morningstar"
+                sub="Fair Value, Sterne-Rating, Burggraben (teils mit Konto)"
+                onPress={() => WebBrowser.openBrowserAsync(morningstarUrl(q.symbol, q.name))}
+              />
+              <LinkRow
+                icon="ribbon-outline"
+                title="Aktienfinder"
+                sub="Gewinnstabilität, Dividendenhistorie, Qualitätsprofil"
+                onPress={() => WebBrowser.openBrowserAsync(aktienfinderUrl(q.name))}
+                last
+              />
+            </Card>
+          </>
+        ) : null}
+
         <View style={{ marginTop: space.xl, gap: space.sm }}>
           <Button
             label={watched ? 'Von Watchlist entfernen' : 'Zur Watchlist hinzufügen'}
@@ -327,10 +371,45 @@ export default function StockScreen() {
           {q?.analystRating ? <Chip label={`Analysten-Rating: ${q.analystRating}`} icon="people-outline" /> : null}
         </View>
         <Muted style={{ textAlign: 'center', marginTop: space.sm }}>
-          Daten: Yahoo Finance, teilweise zeitverzögert. Keine Anlageberatung.
+          Kurse: Yahoo Finance, teilweise zeitverzögert. Kennzahlen: Konsens aller aktiven Quellen. Keine Anlageberatung.
         </Muted>
       </ScrollView>
     </>
+  );
+}
+
+function LinkRow({
+  icon,
+  title,
+  sub,
+  onPress,
+  last,
+}: {
+  icon: 'pulse-outline' | 'star-half-outline' | 'ribbon-outline';
+  title: string;
+  sub: string;
+  onPress: () => void;
+  last?: boolean;
+}) {
+  const { c } = usePalette();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="link"
+      style={({ pressed }) => [
+        styles.linkRow,
+        { opacity: pressed ? 0.6 : 1 },
+        !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border },
+      ]}>
+      <View style={[styles.linkIcon, { backgroundColor: c.accentSoft }]}>
+        <Ionicons name={icon} size={18} color={c.accent} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: c.text, fontWeight: '700', fontSize: 15 }}>{title}</Text>
+        <Muted style={{ fontSize: 12 }}>{sub}</Muted>
+      </View>
+      <Ionicons name="open-outline" size={18} color={c.textMuted} />
+    </Pressable>
   );
 }
 
@@ -348,5 +427,7 @@ const styles = StyleSheet.create({
   ranges: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.md },
   rangeBtn: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  linkRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: space.md },
+  linkIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   bar: { height: 6, borderRadius: 3, marginTop: 4, overflow: 'hidden' },
 });

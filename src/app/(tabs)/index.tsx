@@ -7,7 +7,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StockRow } from '@/components/stock-row';
 import { Banner, Button, Card, Chip, EmptyState, Muted, Title } from '@/components/ui';
 import { space, tabular, usePalette } from '@/constants/theme';
+import { useConsensus } from '@/hooks/use-consensus';
 import { useQuotes } from '@/hooks/use-quotes';
+import { useEnrichStatus } from '@/lib/enrichment';
 import { fmtAgo, fmtPct } from '@/lib/format';
 import { valueScore } from '@/lib/valuation';
 import { useApp } from '@/store/app-store';
@@ -19,7 +21,12 @@ export default function WatchlistScreen() {
   const watchlist = useApp((s) => s.watchlist);
   const toggleWatch = useApp((s) => s.toggleWatch);
   const moveWatch = useApp((s) => s.moveWatch);
-  const { quotes, loading, error, refresh, updatedAt } = useQuotes(watchlist);
+  const { quotes: rawQuotes, loading, error, refresh, updatedAt } = useQuotes(watchlist);
+  // Konsens aus allen aktivierten Quellen (Watchlist nutzt auch das FMP-Kontingent)
+  const enriched = useConsensus(rawQuotes, { fmp: true, priority: 3 });
+  const quotes = useMemo(() => enriched.map((e) => e.quote), [enriched]);
+  const maxSources = enriched.reduce((m, e) => Math.max(m, e.sources), 1);
+  const enrichPending = useEnrichStatus((st) => st.pending);
   const [order, setOrder] = useState<Order>('custom');
   const [editing, setEditing] = useState(false);
 
@@ -45,7 +52,12 @@ export default function WatchlistScreen() {
   const header = (
     <View>
       <View style={styles.titleRow}>
-        <Title sub={`Aktualisiert ${fmtAgo(updatedAt)}`}>Watchlist</Title>
+        <Title
+          sub={`Aktualisiert ${fmtAgo(updatedAt)}${maxSources > 1 ? ` · ${maxSources} Quellen` : ''}${
+            enrichPending ? ' · Abgleich läuft …' : ''
+          }`}>
+          Watchlist
+        </Title>
         {watchlist.length > 0 ? (
           <Pressable onPress={() => setEditing((e) => !e)} hitSlop={10} style={{ paddingTop: 10 }}>
             <Text style={{ color: c.accent, fontSize: 16, fontWeight: '600' }}>{editing ? 'Fertig' : 'Bearbeiten'}</Text>

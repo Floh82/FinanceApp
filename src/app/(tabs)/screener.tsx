@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Alert, FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,7 +8,9 @@ import { StockRow } from '@/components/stock-row';
 import { Banner, Button, Card, Chip, EmptyState, Muted, SectionLabel, Title } from '@/components/ui';
 import { space, usePalette } from '@/constants/theme';
 import { UNIVERSES } from '@/data/universes';
+import { useConsensus } from '@/hooks/use-consensus';
 import { useQuotes } from '@/hooks/use-quotes';
+import { enqueue, useEnrichStatus } from '@/lib/enrichment';
 import { describeCriteria } from '@/lib/criteria-text';
 import { fmtAgo, fmtNumber, fmtPct } from '@/lib/format';
 import {
@@ -48,7 +50,11 @@ export default function ScreenerScreen() {
     return [...set];
   }, [s.universeIds, s.watchlist, s.customSymbols]);
 
-  const { quotes, loading, error, progress, refresh, updatedAt } = useQuotes(symbols);
+  const { quotes: rawQuotes, loading, error, progress, refresh, updatedAt } = useQuotes(symbols);
+  // Konsens: Finnhub für alle Aktien, FMP (Tageskontingent) nur für die Treffer
+  const enriched = useConsensus(rawQuotes, { fmp: false, priority: 1 });
+  const quotes = useMemo(() => enriched.map((e) => e.quote), [enriched]);
+  const enrichPending = useEnrichStatus((st) => st.pending);
 
   const rows = useMemo(() => {
     const out: Row[] = [];
@@ -75,6 +81,14 @@ export default function ScreenerScreen() {
     };
     return out.sort((a, b) => val(a) - val(b));
   }, [quotes, s.criteria, s.sortKey]);
+
+  const hitKey = rows
+    .slice(0, 40)
+    .map((r) => r.quote.symbol)
+    .join(',');
+  useEffect(() => {
+    if (hitKey) enqueue(hitKey.split(','), { fmp: true, priority: 2 });
+  }, [hitKey]);
 
   const limited = quotes.length > 0 && quotes.filter((q) => q.limited).length > quotes.length / 2;
   const activePreset = presets.find((p) => p.id === s.activePresetId);
@@ -157,7 +171,9 @@ export default function ScreenerScreen() {
           <Muted>
             {progress
               ? `Lade ${progress.done} / ${progress.total} …`
-              : `Stand ${fmtAgo(updatedAt)}`}
+              : enrichPending
+                ? `Quellenabgleich: noch ${enrichPending}`
+                : `Stand ${fmtAgo(updatedAt)}`}
           </Muted>
         }>
         {symbols.length ? `${rows.length} Treffer von ${quotes.length}` : 'Ergebnisse'}
