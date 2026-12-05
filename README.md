@@ -57,6 +57,34 @@ Die Kurse kommen von **Yahoo Finance**. Es ist kein API-Schlüssel und kein Kont
 - Fundamentaldaten (KGV, KBV, Dividende …) brauchen ein Sitzungs-Cookie. Die App holt es automatisch und bestätigt in der EU auch den Zustimmungsdialog von Yahoo. Klappt das einmal nicht, zeigt die App weiterhin die Kurse an und weist mit einem Hinweis darauf hin, dass Fundamentaldaten fehlen. Unter *Mehr → Verbindung neu aufbauen* kannst du es erneut versuchen.
 - Yahoo Finance ist eine inoffizielle Schnittstelle. Yahoo kann sie ohne Vorankündigung ändern. Die Datenanbindung steckt daher gebündelt in `src/api/yahoo.ts` und lässt sich bei Bedarf gegen einen anderen Anbieter tauschen.
 
+### Zusätzliche Quellen und Konsens
+
+Für eine möglichst verlässliche Bewertung kann die App zwei weitere Anbieter abfragen. Für beide brauchst du einen kostenlosen API-Schlüssel, den du unter *Mehr → Datenquellen* einträgst. Die App prüft den Schlüssel und speichert ihn verschlüsselt im sicheren Speicher des Geräts (Keychain bzw. Keystore).
+
+| Quelle | Gratis-Kontingent | Liefert |
+|---|---|---|
+| Yahoo Finance | ohne Schlüssel | Kurse, Charts, Kennzahlen |
+| Finnhub | ca. 60 Abfragen/Minute | Kurs und Kennzahlen, stark bei US-Aktien |
+| Financial Modeling Prep | 250 Abfragen/Tag (≈ 120 Aktien) | Bilanzkennzahlen (KGV, KBV, Dividende, Buchwert) |
+
+So bildet die App den Konsens:
+- Für jede Kennzahl (KGV, KBV, Dividende, Gewinn und Buchwert je Aktie, 52-Wochen-Hoch/-Tief, Börsenwert) nimmt die App den **Median** aller verfügbaren Quellen.
+- Liegen mindestens drei Werte vor, verwirft sie **Ausreißer**, die mehr als 50 % vom Median abweichen.
+- Die **Einigkeit** wird bewertet: hoch bei höchstens 5 % Abweichung, mittel bei höchstens 20 %, sonst niedrig.
+- Value-Score, Filter und Screener rechnen mit den Konsenswerten. Der angezeigte Kurs bleibt der aktuelle Yahoo-Kurs.
+- Die Detailansicht zeigt unter *Datenqualität & Quellen* alle Einzelwerte nebeneinander.
+
+Die Abfragen laufen gedrosselt im Hintergrund, damit die Gratis-Kontingente reichen:
+- Ergebnisse gelten 12 Stunden.
+- Hat eine Quelle ein Symbol nicht im Angebot, merkt sich die App das 7 Tage lang.
+- Ist ein Kontingent erschöpft, pausiert die App diese Quelle automatisch.
+
+Die Gratis-Tarife decken vor allem US-Aktien vollständig ab. Bei europäischen Werten liefert oft nur Yahoo Daten.
+
+### Weiterführende Analysen
+
+Die Detailansicht verlinkt jede Aktie zu **TradingView** (technische Analyse), **Morningstar** (Fair Value, Sterne-Rating) und **Aktienfinder** (Dividendenhistorie). Die Seiten öffnen sich im integrierten Browser. Bei Morningstar und Aktienfinder führt der Link über eine Suche direkt zur passenden Seite, weil diese Seiten keine einheitlichen Adressen nach Börsenkürzel haben.
+
 ## App starten (zum Ausprobieren)
 
 Voraussetzung: [Node.js](https://nodejs.org) (Version 20 oder neuer) auf dem Computer und die App **Expo Go** auf dem Smartphone ([iOS](https://apps.apple.com/app/expo-go/id982107779) / [Android](https://play.google.com/store/apps/details?id=host.exp.exponent)).

@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
+import type { SourceId, SourceSnapshot } from '@/api/sources/types';
 import type { Quote } from '@/api/types';
 import { DEFAULT_WATCHLIST } from '@/data/universes';
 import {
@@ -11,6 +12,12 @@ import {
 } from '@/lib/valuation';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
+export type ExtraSource = Exclude<SourceId, 'yahoo'>;
+
+/** Ergebnis eines Abrufs bei einer Zusatzquelle (Daten oder Fehlermarkierung). */
+export type RefEntry =
+  | { ok: true; snap: SourceSnapshot }
+  | { ok: false; at: number; notCovered: boolean; message: string };
 export type SortKey = 'score' | 'pe' | 'dividend' | 'fromHigh' | 'change' | 'name';
 
 interface AppState {
@@ -39,6 +46,15 @@ interface AppState {
   fetchedAt: Record<string, number>;
   upsertQuotes: (qs: Quote[]) => void;
   clearCache: () => void;
+
+  // Zusätzliche Datenquellen
+  sourcesEnabled: Record<ExtraSource, boolean>;
+  refData: Record<string, Partial<Record<ExtraSource, RefEntry>>>;
+  fmpUsage: { day: string; calls: number };
+  setSourceEnabled: (id: ExtraSource, on: boolean) => void;
+  setRefEntry: (symbol: string, id: ExtraSource, entry: RefEntry) => void;
+  addFmpCalls: (n: number) => void;
+  clearRefData: () => void;
 
   // Einstellungen
   themeMode: ThemeMode;
@@ -123,6 +139,23 @@ export const useApp = create<AppState>()(
         }),
       clearCache: () => set({ quotes: {}, fetchedAt: {} }),
 
+      sourcesEnabled: { finnhub: false, fmp: false },
+      refData: {},
+      fmpUsage: { day: '', calls: 0 },
+      setSourceEnabled: (id, on) => set((s) => ({ sourcesEnabled: { ...s.sourcesEnabled, [id]: on } })),
+      setRefEntry: (symbol, id, entry) =>
+        set((s) => {
+          const key = symbol.toUpperCase();
+          return { refData: { ...s.refData, [key]: { ...s.refData[key], [id]: entry } } };
+        }),
+      addFmpCalls: (n) =>
+        set((s) => {
+          const day = utcDay();
+          const calls = s.fmpUsage.day === day ? s.fmpUsage.calls + n : n;
+          return { fmpUsage: { day, calls } };
+        }),
+      clearRefData: () => set({ refData: {} }),
+
       themeMode: 'system',
       refreshMinutes: 5,
       setThemeMode: (themeMode) => set({ themeMode }),
@@ -135,6 +168,10 @@ export const useApp = create<AppState>()(
     },
   ),
 );
+
+export function utcDay(d = new Date()): string {
+  return d.toISOString().slice(0, 10);
+}
 
 function pickPrice(q: Quote): Partial<Quote> {
   return {
